@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<meta name="theme-color" content="#070b18">
+<title>Asser's Cars 3D</title>
+<style>
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#070b18;color:#fff;font-family:Tahoma,Arial,sans-serif;touch-action:none}
+#game{position:fixed;inset:0}canvas{display:block}
+.panel{position:absolute;background:#071326d9;border:1px solid #ffffff24;border-radius:18px;backdrop-filter:blur(12px);box-shadow:0 12px 35px #0007}
+#hud{top:12px;right:12px;padding:12px 15px;min-width:155px;line-height:1.8;font-weight:bold}
+#speed{font-size:28px;color:#55e6ff}#lap{font-size:13px;color:#d8e5ff}
+#top{top:12px;left:12px;padding:9px 12px;display:flex;gap:8px}
+button{border:0;border-radius:12px;padding:10px 13px;background:#1b9ed0;color:white;font-weight:bold;font-size:14px}
+button:active{transform:scale(.96)}button.secondary{background:#25334c}
+#menu{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:linear-gradient(135deg,#030714eF,#071a35d9);z-index:5}
+#card{width:min(92vw,440px);padding:25px;text-align:center}
+h1{margin:0 0 8px;font-size:30px;color:#55e6ff}p{color:#c6d5ee;line-height:1.7}
+select{width:100%;padding:12px;margin:7px 0;border-radius:10px;border:1px solid #345;background:#101f36;color:#fff}
+#controls{position:absolute;bottom:18px;left:0;right:0;display:flex;justify-content:space-between;align-items:end;padding:0 18px;pointer-events:none}
+.cluster{display:flex;gap:10px;pointer-events:auto}
+.ctrl{width:66px;height:66px;border-radius:50%;background:#142a49d9;border:2px solid #6adfff88;font-size:24px;display:grid;place-items:center;user-select:none}
+.ctrl.big{width:78px;height:78px;background:#0d8dbaed}.ctrl.drift{background:#a34b18e8}
+#hint{position:absolute;bottom:105px;left:50%;transform:translateX(-50%);font-size:12px;color:#d8eaff;background:#061326a8;padding:7px 12px;border-radius:20px;white-space:nowrap}
+#message{position:absolute;top:25%;left:50%;transform:translateX(-50%);font-size:32px;font-weight:bold;color:#fff;text-shadow:0 3px 15px #000;pointer-events:none}
+@media(min-width:800px){.ctrl{opacity:.75}}
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="hud" class="panel"><div>🏁 Asser's Cars</div><div id="speed">0 كم/س</div><div id="lap">اللفة 1 / 3</div><div id="place">المركز: 1</div></div>
+<div id="top" class="panel"><button class="secondary" id="camera">📷 الكاميرا</button><button class="secondary" id="pause">Ⅱ إيقاف</button></div>
+<div id="hint">استخدم الأسهم أو WASD — على الموبايل استخدم الأزرار</div>
+<div id="message"></div>
+<div id="controls">
+ <div class="cluster"><button class="ctrl" id="left">◀</button><button class="ctrl" id="right">▶</button></div>
+ <div class="cluster"><button class="ctrl drift" id="drift">دريفت</button><button class="ctrl big" id="gas">▲</button><button class="ctrl" id="brake">▼</button></div>
+</div>
+<div id="menu"><div id="card" class="panel">
+<h1>🏎️ Asser's Cars 3D</h1><p>استعد للسباق! نافس السيارات، اجمع السرعة، وحاول إنهاء 3 لفات في المركز الأول.</p>
+<label>اختار لون عربيتك</label><select id="color"><option value="#13cfff">أزرق سماوي</option><option value="#ff303f">أحمر</option><option value="#f5d328">أصفر</option><option value="#a96bff">بنفسجي</option><option value="#eeeeee">أبيض</option></select>
+<label>الحلبة</label><select id="track"><option value="night">المدينة الليلية</option><option value="desert">الصحراء</option><option value="snow">الثلج</option></select>
+<button id="start" style="width:100%;margin-top:12px;padding:14px;font-size:18px">ابدأ السباق 🚀</button>
+<p style="font-size:11px">لعبة تجريبية ثلاثية الأبعاد — تعمل من المتصفح</p>
+</div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+(()=> {
+const root=document.getElementById('game'); let scene,camera,renderer,player,clock,paused=true,started=false,camMode=0;
+let speed=0,steer=0,drifting=false,lap=1,progress=0,trackRadius=42,opponents=[],keys={},lastAngle=0;
+const ui={speed:document.getElementById('speed'),lap:document.getElementById('lap'),place:document.getElementById('place'),menu:document.getElementById('menu'),msg:document.getElementById('message')};
+function mat(color,rough=.7){return new THREE.MeshStandardMaterial({color,roughness:rough,metalness:.12})}
+function box(parent,w,h,d,material,x,y,z){let m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);parent.add(m);return m}
+function makeCar(color){
+ let g=new THREE.Group(),body=mat(color,.35),glass=mat(0x10243d,.2),tire=mat(0x090b10),rim=mat(0x9ba9b8,.3);
+ box(g,2.15,.65,4.1,body,0,.85,0);box(g,1.65,.65,1.8,glass,0,1.42,-.25);
+ box(g,2.05,.18,.35,mat(0x151b26),0,1.02,-2.0);
+ for(let x of [-1,1])for(let z of [-1.35,1.35]){
+  let w=new THREE.Mesh(new THREE.CylinderGeometry(.43,.43,.28,16),tire);w.rotation.z=Math.PI/2;w.position.set(x*1.12,.48,z);g.add(w);
+  let r=new THREE.Mesh(new THREE.CylinderGeometry(.2,.2,.3,12),rim);r.rotation.z=Math.PI/2;r.position.copy(w.position);g.add(r);
+ }
+ for(let x of [-.72,.72])box(g,.35,.18,.08,mat(0xffe5a0),x,.88,2.08);
+ return g;
+}
+function buildWorld(theme){
+ scene=new THREE.Scene();let bg=theme==='snow'?0x9ab8d1:theme==='desert'?0xc58c50:0x071225;scene.background=new THREE.Color(bg);
+ scene.fog=new THREE.Fog(bg,95,190);
+ camera=new THREE.PerspectiveCamera(65,innerWidth/innerHeight,.1,500);
+ renderer=new THREE.WebGLRenderer({antialias:true});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.setSize(innerWidth,innerHeight);renderer.shadowMap.enabled=true;root.innerHTML='';root.appendChild(renderer.domElement);
+ scene.add(new THREE.HemisphereLight(0xbad8ff,0x263044,theme==='night'?1.0:1.5));
+ let sun=new THREE.DirectionalLight(0xffffff,theme==='night'?1.0:2.0);sun.position.set(-35,70,25);sun.castShadow=true;scene.add(sun);
+ let ground= new THREE.Mesh(new THREE.PlaneGeometry(500,500),mat(theme==='snow'?0xdce8ef:theme==='desert'?0xb9874e:0x182538));ground.rotation.x=-Math.PI/2;ground.position.y=-.2;scene.add(ground);
+ // circular race track
+ let road=new THREE.Mesh(new THREE.RingGeometry(trackRadius-7,trackRadius+7,128),mat(0x252a33));road.rotation.x=-Math.PI/2;road.position.y=.02;scene.add(road);
+ let inner=new THREE.Mesh(new THREE.RingGeometry(trackRadius-7.2,trackRadius-6.7,128),mat(0xf3f3f3));inner.rotation.x=-Math.PI/2;inner.position.y=.04;scene.add(inner);
+ let outer=inner.clone();outer.geometry=new THREE.RingGeometry(trackRadius+6.7,trackRadius+7.2,128);scene.add(outer);
+ let line=new THREE.Mesh(new THREE.RingGeometry(trackRadius-.12,trackRadius+.12,128),mat(0xe5d76b));line.rotation.x=-Math.PI/2;line.position.y=.05;scene.add(line);
+ // dashed lane markers
+ for(let i=0;i<48;i++){let a=i/48*Math.PI*2;let m=box(scene,.22,.035,1.5,mat(0xd9dce1),Math.cos(a)*trackRadius,.07,Math.sin(a)*trackRadius);m.rotation.y=-a;}
+ // scenery
+ for(let i=0;i<42;i++){let a=i/42*Math.PI*2,r=trackRadius+14+(i%3)*4,x=Math.cos(a)*r,z=Math.sin(a)*r;
+  if(theme==='night'){let b=new THREE.Group();box(b,3,10+(i%4)*3,3,mat(i%2?0x253b60:0x344b70),0,5,0);box(b,2.5,2,.1,mat(0x75cfff),0,6,1.56);b.position.set(x,0,z);scene.add(b);}
+  else {let trunk=box(scene,.7,3,.7,mat(theme==='snow'?0x5d5145:0x76502c),x,1.5,z);let crown=new THREE.Mesh(new THREE.ConeGeometry(theme==='snow'?2.8:3.5,7,7),mat(theme==='snow'?0x477b70:0x4c7135));crown.position.set(x,5,z);scene.add(crown);}
+ }
+ player=makeCar(document.getElementById('color').value);scene.add(player);
+ opponents=[];
+ for(let i=0;i<3;i++){let c=makeCar([0xff3c55,0xffc928,0x8d70ff][i]);scene.add(c);opponents.push({mesh:c,a:Math.PI*.5+i*.12,pace:.24+i*.035});}
+ let startA=0;player.position.set(trackRadius,0,0);player.rotation.y=Math.PI/2;
+ clock=new THREE.Clock();lastAngle=0;
+}
+function placeCar(obj,a,r=trackRadius){obj.position.set(Math.cos(a)*r,0,Math.sin(a)*r);obj.rotation.y=-a+Math.PI/2;}
+function bindHold(id,fn){let el=document.getElementById(id);el.addEventListener('pointerdown',e=>{e.preventDefault();fn(true)});['pointerup','pointercancel','pointerleave'].forEach(ev=>el.addEventListener(ev,e=>fn(false)));}
+let held={gas:false,brake:false,left:false,right:false,drift:false};
+Object.keys(held).forEach(k=>bindHold(k,v=>held[k]=v));
+addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(['ArrowUp','ArrowDown','ArrowLeft','ArrowRight',' '].includes(e.key))e.preventDefault()});
+addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function animate(){requestAnimationFrame(animate);if(!renderer)return;let dt=Math.min(clock.getDelta(),.04);
+ if(started&&!paused){
+  let gas=held.gas||keys.w||keys.arrowup,brake=held.brake||keys.s||keys.arrowdown,left=held.left||keys.a||keys.arrowleft,right=held.right||keys.d||keys.arrowright;
+  drifting=held.drift||keys[' '];speed+=gas?30*dt:0;speed-=brake?48*dt:12*dt;speed=Math.max(0,Math.min(105,speed));
+  let turn=(right?1:0)-(left?1:0);let a=Math.atan2(player.position.z,player.position.x);
+  a+=turn*(.65+speed/100*.65)*dt*(drifting?1.45:1);
+  let radius=trackRadius+(drifting?Math.sin(performance.now()*.012)*1.2:0);placeCar(player,a,radius);
+  player.rotation.y=-a+Math.PI/2-turn*.18;
+  opponents.forEach(o=>{o.a+=o.pace*dt*(.9+speed/160);placeCar(o.mesh,o.a,trackRadius+(opponents.indexOf(o)-1)*2.4)});
+  let delta=a-lastAngle;if(delta<-.05)delta+=Math.PI*2;if(delta>Math.PI)delta-=Math.PI*2;progress+=Math.max(0,delta);lastAngle=a;
+  if(progress>=Math.PI*2){progress-=Math.PI*2;lap++;if(lap>3){paused=true;ui.msg.textContent='🏆 انتهى السباق!';setTimeout(()=>{ui.menu.style.display='flex';ui.msg.textContent='';started=false},2200)}}
+  ui.lap.textContent='اللفة '+Math.min(lap,3)+' / 3';ui.speed.textContent=Math.round(speed)+' كم/س';
+  let rank=1;opponents.forEach(o=>{let d=(o.a%(Math.PI*2)-a+Math.PI*4)%(Math.PI*2);if(d<Math.PI)rank++});ui.place.textContent='المركز: '+Math.min(rank,4);
+  let behind=new THREE.Vector3(Math.cos(a)*-12,7,Math.sin(a)*-12);if(camMode===1)behind.set(0,30,.01);camera.position.lerp(player.position.clone().add(behind),.09);camera.lookAt(player.position.x,1,player.position.z);
+ }
+ renderer.render(scene,camera);
+}
+document.getElementById('start').onclick=()=>{buildWorld(document.getElementById('track').value);started=true;paused=false;lap=1;progress=0;speed=0;ui.menu.style.display='none';ui.msg.textContent='استعد... انطلق!';setTimeout(()=>ui.msg.textContent='',1300)};
+document.getElementById('pause').onclick=()=>{if(!started)return;paused=!paused;document.getElementById('pause').textContent=paused?'▶ تشغيل':'Ⅱ إيقاف'};
+document.getElementById('camera').onclick=()=>{camMode=(camMode+1)%2;document.getElementById('camera').textContent=camMode?'📷 علوية':'📷 خلفية'};
+addEventListener('resize',()=>{if(camera&&renderer){camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight)}});
+buildWorld('night');animate();
+})();
+</script>
+</body></html>
